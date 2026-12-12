@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KNEO Pi 藥罐取景</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f0;color:#1d322c;font:16px/1.5 Inter,-apple-system,BlinkMacSystemFont,"PingFang TC",sans-serif}main{width:min(1080px,100%);margin:auto;padding:30px 24px 48px}header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;margin:0 0 18px}h1{font-size:clamp(23px,4vw,35px);line-height:1.2;margin:0;letter-spacing:-.04em}h2{font-size:20px;margin:0 0 12px}.muted,small{color:#50645b;font-size:.88rem}.layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(240px,1fr);gap:18px}.view{position:relative;display:grid;place-items:center;background:#17251f;border-radius:12px;min-height:250px;overflow:hidden;color:#e1e8df;aspect-ratio:4/3;align-self:start}.view img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}.panel{border:1px solid #cbd6cd;background:#fff;border-radius:12px;padding:17px 18px}.status{margin:8px 0 14px;min-height:1.5em}.capture{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;border:1px solid #acc5b9;border-radius:7px;background:#edf5ee;color:#164734;cursor:pointer;padding:10px 14px;font:inherit;font-weight:650;text-align:left;margin:6px 0}.capture:hover:enabled{background:#d6ead8}.capture:disabled{opacity:.55;cursor:wait}.capture span{font-weight:450;font-size:.85rem}.meta{display:flex;justify-content:space-between;gap:.5em;margin-top:5px}.galleryhead{display:flex;align-items:center;justify-content:space-between;margin-top:22px}.galleryhead h2{margin:0}.export{font:inherit;font-size:.9rem;border-radius:6px;padding:6px 10px;background:white;border:1px solid #a3b3a8;cursor:pointer}.export:disabled{opacity:.5;cursor:default}.gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:9px}figure{margin:0;}figure img,.placeholder{width:100%;aspect-ratio:4/3;object-fit:contain;border:1px solid #c6d1c8;background:#e7ece6;border-radius:6px}.placeholder{display:grid;place-items:center;color:#53655b;font-size:.85rem}figcaption{font-size:.88rem;margin-top:3px}.path{overflow-wrap:anywhere}.tip{margin:0 0 10px;font-size:.93rem}button:focus-visible,a:focus-visible{outline:3px solid #157852;outline-offset:2px}button[hidden],img[hidden],span[hidden]{display:none}@media(max-width:720px){main{padding:17px 12px}.layout{grid-template-columns:1fr}.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}header{display:block}header .muted{margin-top:.3rem}}
+</style>
+<main><header><h1>KNEO Pi 藥罐取景</h1><span id="source" class="muted"></span></header>
+<div class="layout"><section aria-label="板上攝影機畫面"><div class="view"><span id="waiting">等待板子傳回第一張影像…</span><img alt="KNEO Pi webcam 即時預覽" id="preview" hidden></div><div class="meta"><small>USB 即時預覽</small><small id="updated"></small></div></section>
+<section class="panel"><h2>拍攝桌面情境</h2><p class="tip">看著左側預覽擺好桌面，再按對應按鈕。按下後保持姿勢，直到拍照完成。</p><div id="controls"></div><p class="status" id="status" role="status"></p></section></div>
+<section><div class="galleryhead"><h2>本次實拍</h2><button class="export" id="export" disabled>下載四格圖</button></div><div id="gallery" class="gallery"></div><p class="path muted" id="folder"></p></section></main>
+<script>
+const names={empty:"三格空位",present:"三罐在位",cover:"手遮左罐",pickup:"左罐已拿走"};
+const $=id=>document.getElementById(id);
+const buttons={},images={},placeholders={};
+let after=0,submitting=false,current=null,saved={},lastOK=0;
+for(const [key,name] of Object.entries(names)){
+ const b=document.createElement('button');b.className='capture';b.disabled=true;b.append(name);const count=document.createElement('span');count.textContent='0 張';b.append(count);$('controls').append(b);b.onclick=()=>capture(key);buttons[key]=[b,count];
+ const f=document.createElement('figure'), img=document.createElement('img'), ph=document.createElement('span'), cp=document.createElement('figcaption'), a=document.createElement('a');
+ ph.className='placeholder';ph.textContent='尚未拍攝';img.alt=name+'實拍照片';img.hidden=true;a.target='_blank';a.rel='noopener';a.append(img);cp.textContent=name;f.append(ph,a,cp);$('gallery').append(f);images[key]=img;placeholders[key]=ph;
+}
+function refresh(){
+ const s=current;
+ for(const [key,[b,count]] of Object.entries(buttons)){
+   b.disabled=!s||!s.id||s.ended||!!s.pending||submitting||Date.now()-lastOK>4000;
+   count.textContent=(s?.counts?.[key]||0)+' 張';
+ }
+ $('export').disabled=!Object.keys(names).every(key=>saved[key]&&images[key].complete&&images[key].naturalWidth);
+}
+async function poll(){
+ try{
+   const r=await fetch('/state?after='+after,{cache:'no-store'});if(!r.ok)throw Error();
+   const s=await r.json();current=s;lastOK=Date.now();
+   if(s.frame){const img=$('preview');img.src='data:image/jpeg;base64,'+s.frame;img.hidden=false;$('waiting').hidden=true;after=s.id;}
+   $('updated').textContent=s.previewTime?'Mac 最近收圖 '+s.previewTime:'';
+   $('source').textContent=s.source;$('folder').textContent='Mac 照片資料夾　'+s.folder;
+   $('status').textContent=s.status;
+   for(const [key,filename] of Object.entries(s.saved)){
+     if(saved[key]===filename)continue;
+     saved[key]=filename;const img=images[key],url='/photo/'+encodeURIComponent(filename);
+     img.onload=refresh;img.src=url;img.parentNode.href=url;img.hidden=false;placeholders[key].hidden=true;
+   }
+ }catch{
+   $('status').textContent='正在等 Mac 預覽程式回應。若已按 Control+C，請重新開啟程式。';
+   current=null;
+ }finally{refresh();setTimeout(poll,320);}
+}
+async function capture(pose){
+ if(buttons[pose][0].disabled)return;
+ submitting=true;refresh();
+ try{
+   const response=await fetch('/capture',{method:'POST',headers:{'Content-Type':'application/json','X-MedCam':'1'},body:JSON.stringify({pose})});
+   const data=await response.json();if(!response.ok)throw Error(data.error||'拍攝未受理');
+   if(current)current.pending=pose;
+   $('status').textContent='已按下「'+names[pose]+'」，請保持姿勢，等原圖傳回。';
+ }catch(e){$('status').textContent=e.message;}finally{submitting=false;refresh();}
+}
+$('export').onclick=()=>{
+ const canvas=document.createElement('canvas');canvas.width=1440;canvas.height=1176;
+ const ctx=canvas.getContext('2d');ctx.fillStyle='#f4f5f0';ctx.fillRect(0,0,canvas.width,canvas.height);
+ Object.keys(names).forEach((key,i)=>{
+   const img=images[key],col=i%2,row=Math.floor(i/2),x=col*720+16,y=row*588+16,w=688,h=516;
+   const scale=Math.min(w/img.naturalWidth,h/img.naturalHeight);
+   const dw=Math.round(img.naturalWidth*scale),dh=Math.round(img.naturalHeight*scale);
+   ctx.fillStyle='#17251f';ctx.fillRect(x,y,w,h);ctx.drawImage(img,x+(w-dw)/2,y+(h-dh)/2,dw,dh);
+   ctx.fillStyle='#1d322c';ctx.font='bold 26px sans-serif';ctx.fillText(names[key],x,y+h+34);
+ });
+ canvas.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='KNEO-Pi-攝影機實拍四格圖.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);},'image/jpeg',.94);
+};
+poll();
+</script></html>
