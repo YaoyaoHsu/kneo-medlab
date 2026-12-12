@@ -1,0 +1,5 @@
+surface,backend,correct,total,mean_ms,median_ms
+marked,CPU,24,24,1.44,1.27
+marked,KL730_NPU,24,24,4.22,3.92
+bare,CPU,24,24,1.47,1.22
+bare,KL730_NPU,24,24,4.77,4.45
