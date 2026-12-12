@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KNEO Pi 藥罐取用紀錄</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#16392e;font-family:Inter,-apple-system,BlinkMacSystemFont,"PingFang TC",sans-serif}main{max-width:1300px;margin:auto;padding:clamp(20px,4vw,52px)}
+header,.under,.controls,.heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.under,.heading{justify-content:space-between}header{margin-bottom:22px}h1{font-size:clamp(26px,3.2vw,46px);margin:0;letter-spacing:-.035em}h2{font-size:23px;margin:0}.muted,.under{color:#51665c;font-size:14px}
+.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:20px;align-items:start}.frame{aspect-ratio:16/9;position:relative;overflow:hidden;background:#14241c;border-radius:12px}.frame img{width:100%;height:100%;display:block}.frame img:not([src]){visibility:hidden}.boxes{position:absolute;inset:0}.roi{position:absolute;border:2px dashed #fff8;border-radius:3px}.roi b{position:absolute;top:0;left:0;padding:1px 6px;background:#172c25;color:white;font-size:13px}.roi.present{border:2px solid #6ff2a9}.roi.empty{border:2px solid #ffc675}.under{margin:9px 2px}.panel{background:#fff;border:1px solid #ccd6ce;border-radius:12px;padding:20px}.note{min-height:44px;line-height:1.5;margin:10px 0 15px}button{padding:11px 15px;font:inherit;font-weight:650;border-radius:8px;border:1px solid #376b54;background:#21533e;color:white;cursor:pointer}button.secondary{color:#254d3e;background:white}button:disabled{background:#efefeb;color:#777e79;border-color:#cbd1cb;cursor:default}.controls{gap:8px}.slots{display:flex;border-top:1px solid #dae1dc;margin-top:20px;padding-top:15px;gap:8px}.slot{flex:1}.n{font-weight:700;font-size:29px;display:block}.label,.view{font-size:14px;display:block}.view{color:#4b6356}.tablebox{margin-top:18px}table{border-collapse:collapse;width:100%;margin-top:14px;text-align:left;font-variant-numeric:tabular-nums}th,td{padding:9px 7px;border-bottom:1px solid #e4e8e4}th{font-size:14px;color:#52675d}.emptyRow{color:#5b6c63}#problem{color:#94371c}#problem:empty{display:none}
+@media(max-width:830px){.layout{grid-template-columns:1fr}.panel{padding:15px}}
+</style>
+<main>
+<header><h1>KNEO Pi 藥罐取用紀錄</h1><span id="hardware" class="muted"></span></header>
+<div class="layout">
+  <section aria-label="板端攝影機"><div class="frame"><img id="photo" alt="板端攝影機即時畫面"><div class="boxes" id="boxes"></div></div><div class="under"><span id="clock">等待影格</span><span>台灣時間</span></div></section>
+  <section class="panel"><h2 id="phase">準備中</h2><p class="note" id="note"></p><p id="problem" role="status"></p>
+    <div class="controls"><button id="empty" disabled>記錄空桌</button><button id="arm" disabled>開始監測</button><button id="stop" class="secondary" disabled>結束並匯出</button></div>
+    <div id="slots" class="slots"></div>
+  </section>
+</div>
+<section class="panel tablebox"><div class="heading"><h2>本輪取放明細</h2><span class="muted">最近 12 筆，匯出含完整明細</span></div><table><thead><tr><th>台灣時間</th><th>瓶位</th><th>動作</th></tr></thead><tbody id="history"></tbody></table></section>
+</main>
+<script>
+const byId=id=>document.getElementById(id);
+const names={A:"左 A",B:"中 B",C:"右 C"}, statuses={present:"在位",empty:"空位",unknown:"遮擋／待確認"};
+const phases={starting:"正在開啟相機",empty:"先記錄空桌",sampling_empty:"空桌取樣中",present:"請放回三罐",sampling_present:"核對三個瓶位",live:"監測中"};
+let waiting=false,closing=false;
+for(const slot of Object.keys(names)){
+  const panel=document.createElement("div");panel.className="slot";
+  for(const [k,label] of [["label",names[slot]],["n","0 次"],["view",""]]){
+    const el=document.createElement("span");el.className=k;el.textContent=label;el.id=k+slot;panel.append(el);
+  }
+  byId("slots").append(panel);
+  const box=document.createElement("div");box.className="roi";box.hidden=true;box.id="roi"+slot;
+  const text=document.createElement("b");text.textContent=slot;box.append(text);byId("boxes").append(box);
+}
+function draw(s){
+  byId("hardware").textContent="KNEO Pi · "+s.backend+" · "+(s.surface==="bare"?"無貼紙":"有貼紙");
+  byId("phase").textContent=phases[s.phase]||s.phase;
+  byId("note").textContent=s.note;
+  if(s.jpeg){byId("photo").src="data:image/jpeg;base64,"+s.jpeg;}
+  if(s.frame_ms){byId("clock").textContent="板端影格 "+new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(s.frame_ms);}
+  if(Math.abs(s.clock_delta)>120){byId("clock").textContent+="（與 Mac 時鐘相差 "+Math.abs(s.clock_delta)+" 秒）";}
+  for(const [i,slot] of Object.keys(names).entries()){
+    byId("n"+slot).textContent=s.counts[slot]+" 次";
+    const label=(s.views||[])[i]||"unknown";
+    byId("view"+slot).textContent=s.phase==="live"?statuses[label]:"";
+    const rect=(s.boxes||[])[i];
+    if(rect){const box=byId("roi"+slot);box.hidden=false;box.className="roi "+(s.phase==="live"?label:"");box.style.left=rect[0]*100+"%";box.style.top=rect[1]*100+"%";box.style.width=(rect[2]-rect[0])*100+"%";box.style.height=(rect[3]-rect[1])*100+"%";}
+  }
+  const rows=(s.events||[]).slice().reverse(),body=byId("history");body.replaceChildren();
+  if(!rows.length){const td=body.insertRow().insertCell();td.colSpan=3;td.className="emptyRow";td.textContent="尚無取放紀錄";}
+  for(const row of rows){const tr=body.insertRow();for(const text of [row.taipei.slice(0,19).replace("T"," "),names[row.slot],row.kind==="pickup"?"取走":"放回"]){tr.insertCell().textContent=text;}}
+  const busy=s.pending||waiting||closing;
+  byId("empty").disabled=busy||!["empty","present"].includes(s.phase);
+  byId("arm").disabled=busy||s.phase!=="present";
+  byId("stop").disabled=busy||s.phase==="starting";
+}
+async function poll(){
+  if(closing)return;
+  try{const response=await fetch("/state",{cache:"no-store"});if(!response.ok)throw Error();const s=await response.json();if(!closing){draw(s);byId("problem").textContent="";}}
+  catch(e){if(!closing){byId("problem").textContent="尚未連上 Mac 的實驗程式，請查看啟動它的終端機。";}}
+  if(!closing)setTimeout(poll,450);
+}
+async function command(cmd){
+  if(waiting||closing)return;
+  waiting=true;for(const id of ["empty","arm","stop"])byId(id).disabled=true;
+  try{
+    const res=await fetch("/"+cmd,{method:"POST",headers:{"X-Medlab":"1"}});
+    const obj=await res.json();if(!res.ok)throw Error(obj.error||"操作未完成");
+    if(cmd==="stop"){closing=true;byId("phase").textContent="結束監測";byId("note").textContent="請回到 Mac 終端機，查看板子匯回的實測次數與資料夾。";}
+  }catch(e){byId("problem").textContent=e.message;}
+  finally{waiting=false;}
+}
+for(const id of ["empty","arm","stop"])byId(id).onclick=()=>command(id);
+poll();
+</script>
+</html>
