@@ -1,0 +1,32 @@
+# Local data and credentials
+.env
+.env.*
+*.secret
+*.pem
+*.key
+*.p12
+*.sqlite*
+*.db
+*.log
+*.jsonl
+evidence/
+test_photos/
+camera_*/
+live_20*/
+**/out/
+*.onnx
+*.nef
+*.pth
+*.pt
+*.npy
+*.tar
+*.zip
+!medlab_cnn/train.zip
+# Local environments
+.DS_Store
+._*
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.idea/
